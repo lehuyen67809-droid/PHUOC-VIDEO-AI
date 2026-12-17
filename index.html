@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#101827">
+<title>PHƯỚC VIDEO AI</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#0d1422;color:#f5f7fb;font-family:Arial,sans-serif}
+header{padding:20px;background:linear-gradient(120deg,#182c50,#56328b);text-align:center}
+h1{margin:0;font-size:23px;letter-spacing:1px}header p{margin:7px 0 0;color:#d8d8ef;font-size:13px}
+main{padding:15px;max-width:720px;margin:auto}.panel{background:#172235;border:1px solid #2b3c58;border-radius:15px;padding:14px;margin:12px 0}
+label{display:block;font-weight:bold;margin-bottom:8px}.btn,input[type=file],input[type=text],select{width:100%;padding:12px;border-radius:10px;border:1px solid #40516d;background:#101a2b;color:white}
+.btn{background:#7354d6;border:0;font-weight:bold;margin-top:8px}.btn:disabled{opacity:.5}
+video{width:100%;max-height:340px;background:#000;border-radius:12px;margin-top:10px}
+.row{display:grid;grid-template-columns:1fr 1fr;gap:10px}.hint{color:#b9c5d8;font-size:12px;line-height:1.5}
+#stage{position:relative}#caption{margin-top:10px}#status{color:#a9e6c1;font-size:13px}
+</style>
+</head>
+<body>
+<header><h1>PHƯỚC VIDEO AI</h1><p>Trình chỉnh sửa video cơ bản • Tiếng Việt</p></header>
+<main>
+<div class="panel">
+<label>1. Chọn video từ điện thoại</label>
+<input id="videoFile" type="file" accept="video/*">
+<video id="video" controls playsinline></video>
+<p class="hint">Chọn video để xem trước. Video được xử lý ngay trên điện thoại.</p>
+</div>
+<div class="panel">
+<label>2. Thêm chữ lên video</label>
+<input id="textOverlay" type="text" placeholder="Nhập nội dung chữ muốn hiển thị">
+<div class="row">
+<div><label style="margin-top:12px">Tỷ lệ khung hình</label><select id="ratio"><option value="9:16">Dọc 9:16</option><option value="16:9">Ngang 16:9</option><option value="1:1">Vuông 1:1</option></select></div>
+<div><label style="margin-top:12px">Chất lượng</label><select id="quality"><option value="720">720p</option><option value="1080">1080p (nếu máy hỗ trợ)</option></select></div>
+</div>
+</div>
+<div class="panel">
+<label>3. Cắt video (giây)</label>
+<div class="row"><input id="start" type="number" min="0" value="0" placeholder="Bắt đầu"><input id="end" type="number" min="0" placeholder="Kết thúc"></div>
+<p class="hint">Bản thử nghiệm xuất phần video từ thời điểm bắt đầu đến thời điểm kết thúc. Để trống thời điểm kết thúc để dùng đến cuối video.</p>
+<button class="btn" id="export">Xuất video WebM</button>
+<p id="status"></p>
+</div>
+<div class="panel">
+<label>Thông tin phiên bản</label>
+<p class="hint">Bản 0.1.0: chọn và xem video, chèn chữ, chọn tỷ lệ khung hình, cắt theo thời gian và xuất WebM. Chưa có ghép mặt AI, lồng tiếng AI hoặc xuất MP4.</p>
+</div>
+</main>
+<script>
+const video=document.getElementById('video'), input=document.getElementById('videoFile');
+const statusEl=document.getElementById('status');
+input.addEventListener('change',()=>{if(input.files[0]){video.src=URL.createObjectURL(input.files[0]);video.load();statusEl.textContent='Đã chọn video.'}});
+function wait(ms){return new Promise(r=>setTimeout(r,ms))}
+document.getElementById('export').addEventListener('click',async()=>{
+ if(!video.src){statusEl.textContent='Bạn hãy chọn video trước.';return}
+ if(!window.MediaRecorder || !HTMLCanvasElement.prototype.captureStream){statusEl.textContent='Trình duyệt trên máy chưa hỗ trợ xuất video.';return}
+ const start=Math.max(0,Number(document.getElementById('start').value)||0);
+ const endVal=document.getElementById('end').value;
+ const end=endVal===''?video.duration:Math.min(video.duration,Number(endVal));
+ if(!(end>start)){statusEl.textContent='Thời điểm kết thúc phải lớn hơn thời điểm bắt đầu.';return}
+ const ratio=document.getElementById('ratio').value, h=Number(document.getElementById('quality').value);
+ let w;
+ if(ratio==='9:16'){w=Math.round(h*9/16)}else if(ratio==='1:1'){w=h}else{w=Math.round(h*16/9)}
+ const canvas=document.createElement('canvas');canvas.width=w;canvas.height=h;
+ const ctx=canvas.getContext('2d');const text=document.getElementById('textOverlay').value;
+ const stream=canvas.captureStream(30);
+ let recorder;
+ try{recorder=new MediaRecorder(stream,{mimeType:'video/webm;codecs=vp8'})}catch(e){recorder=new MediaRecorder(stream)}
+ const chunks=[];recorder.ondataavailable=e=>{if(e.data.size)chunks.push(e.data)};
+ const done=new Promise(resolve=>recorder.onstop=resolve);
+ video.pause();video.currentTime=start;await new Promise(resolve=>video.onseeked=resolve);
+ recorder.start(250);
+ const draw=()=>{ctx.fillStyle='#000';ctx.fillRect(0,0,w,h);
+ const vw=video.videoWidth||w,vh=video.videoHeight||h;
+ const scale=Math.max(w/vw,h/vh),dw=vw*scale,dh=vh*scale;
+ ctx.drawImage(video,(w-dw)/2,(h-dh)/2,dw,dh);
+ if(text){ctx.font=`bold ${Math.max(24,Math.round(w*.055))}px Arial`;ctx.textAlign='center';ctx.lineWidth=5;ctx.strokeStyle='black';ctx.fillStyle='white';ctx.strokeText(text,w/2,h*.88,w*.9);ctx.fillText(text,w/2,h*.88,w*.9)}
+ };
+ let raf;const loop=()=>{draw();if(!video.paused && video.currentTime<end)raf=requestAnimationFrame(loop)};
+ video.play();loop();
+ statusEl.textContent='Đang xuất video, vui lòng giữ ứng dụng mở...';
+ const timer=setInterval(()=>{if(video.currentTime>=end){video.pause();cancelAnimationFrame(raf);clearInterval(timer);recorder.stop();}},100);
+ await done;stream.getTracks().forEach(t=>t.stop());
+ const blob=new Blob(chunks,{type:'video/webm'});
+ const reader=new FileReader();reader.onloadend=()=>{const b64=reader.result.split(',')[1];
+ if(window.AndroidApp){AndroidApp.saveWebm(b64,'phuoc-video-ai-'+Date.now()+'.webm')}
+ else{const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='phuoc-video-ai.webm';a.click()}
+ statusEl.textContent='Đã hoàn tất xuất video.'};
+ reader.readAsDataURL(blob);
+});
+</script>
+</body></html>
